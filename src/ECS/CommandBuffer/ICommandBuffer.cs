@@ -21,6 +21,11 @@ public interface ICommandBuffer
     public void SetComponent   <T>(int entityId, in T component)    where T : struct, IComponent;
     public void RemoveComponent<T>(int entityId)                    where T : struct, IComponent;
     #endregion
+
+#region relation
+    public void AddLinkRelation   <T>(int entityId, in T relation) where T : struct, ILinkRelation;
+    public void RemoveLinkRelation<T>(int entityId, int toEntityId) where T : struct, ILinkRelation;
+    #endregion
     
 #region tag
     public void AddTag   <T>(int entityId)                  where T : struct, ITag;

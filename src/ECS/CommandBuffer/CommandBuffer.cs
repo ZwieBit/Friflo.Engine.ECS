@@ -83,6 +83,9 @@ public sealed class CommandBuffer : ICommandBuffer
         //
         internal            EntityCommand[]     entityCommands;
         internal            int                 entityCommandCount;
+
+        internal            LinkRelationCommands[]   relationCommandsPool;
+        internal            int                 relationCommandsPoolCount;
         //
         internal readonly   EntityStore         store;
         internal            bool                reuseBuffer;
@@ -111,6 +114,14 @@ public sealed class CommandBuffer : ICommandBuffer
             scriptCommandsCount     = 0;
             childCommandsCount      = 0;
             entityCommandCount      = 0;
+            // No need to reset relationCommandsPool to null, just keep the refs and clear them
+            if (relationCommandsPoolCount > 0) {
+                var pool = relationCommandsPool;
+                for (int i = 0; i < pool.Length; i++) {
+                    pool[i]?.Clear();
+                }
+                relationCommandsPoolCount = 0;
+            }
         }
     }
     
@@ -184,6 +195,9 @@ public sealed class CommandBuffer : ICommandBuffer
             }
             if (intern.childCommandsCount > 0) {
                 ExecuteChildCommands();
+            }
+            if (intern.relationCommandsPoolCount > 0) {
+                ExecuteRelationCommands(playback);
             }
             // Send events. See: SEND_EVENT notes
             if (intern.tagCommandsCount > 0) {
@@ -336,6 +350,14 @@ public sealed class CommandBuffer : ICommandBuffer
                     store.RemoveChild(command.parentId, command.childId);
                     break;
             }
+        }
+    }
+    
+    private void ExecuteRelationCommands(Playback playback)
+    {
+        var pool = intern.relationCommandsPool;
+        for (int i = 0; i < pool.Length; i++) {
+            pool[i]?.ExecuteCommands(playback);
         }
     }
     
@@ -499,6 +521,41 @@ public sealed class CommandBuffer : ICommandBuffer
     }
     #endregion
     
+#region relation
+    public void AddLinkRelation<T>(int fromEntityId, in T relation) where T : struct, ILinkRelation
+    {
+        if (intern.returnedBuffer) throw CannotReuseCommandBuffer();
+        intern.hasCommands = true;
+        var commands = GetLinkRelationCommands<T>();
+        commands.Add(fromEntityId, relation);
+    }
+
+    public void RemoveLinkRelation<T>(int fromEntityId, int toEntityId) where T : struct, ILinkRelation
+    {
+        if (intern.returnedBuffer) throw CannotReuseCommandBuffer();
+        intern.hasCommands = true;
+        var commands = GetLinkRelationCommands<T>();
+        commands.Remove(fromEntityId, toEntityId);
+    }
+
+    private LinkRelationCommands<T> GetLinkRelationCommands<T>() where T : struct, ILinkRelation
+    {
+        var structIndex = StructInfo<T>.Index;
+        if (intern.relationCommandsPool == null) {
+            intern.relationCommandsPool = new LinkRelationCommands[Math.Max(10, structIndex + 1)];
+        } else if (structIndex >= intern.relationCommandsPool.Length) {
+            Array.Resize(ref intern.relationCommandsPool, Math.Max(intern.relationCommandsPool.Length * 2, structIndex + 1));
+        }
+        var commands = intern.relationCommandsPool[structIndex] as LinkRelationCommands<T>;
+        if (commands == null) {
+            commands = new LinkRelationCommands<T>();
+            intern.relationCommandsPool[structIndex] = commands;
+        }
+        intern.relationCommandsPoolCount++;
+        return commands;
+    }
+    #endregion
+    
 #region tag
     /// <summary>
     /// Add the <see cref="ITag"/> with type <typeparamref name="T"/> to the entity with the passed <paramref name="entityId"/>.
@@ -593,6 +650,8 @@ public sealed class CommandBuffer : ICommandBuffer
         command.script      = script;
     }
     #endregion
+
+    
     
 #region child entity
     /// <summary>

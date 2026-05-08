@@ -1,7 +1,8 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using Friflo.Engine.ECS;
 using NUnit.Framework;
+using Tests.ECS.Relations;
 using Tests.Utils;
 using static NUnit.Framework.Assert;
 
@@ -501,6 +502,88 @@ public static class Test_CommandBuffer
         
         ecb.SetComponent(1, new Position(2,2,2));
         ecb.Playback();
+    }
+
+    [Test]
+    public static void Test_CommandBuffer_Relation_AddAndRemove()
+    {
+        var store = new EntityStore(PidType.UsePidAsId);
+        var source = store.CreateEntity();
+        var target1 = store.CreateEntity();
+        var target2 = store.CreateEntity();
+        
+        var ecb = store.GetCommandBuffer();
+        ecb.ReuseBuffer = true;
+        
+        // add link relations
+        ecb.AddLinkRelation(source.Id, new AttackRelation { target = target1, speed = 10 });
+        ecb.AddLinkRelation(source.Id, new AttackRelation { target = target2, speed = 20 });
+        
+        AreEqual(0, source.GetRelations<AttackRelation>().Length);
+        
+        ecb.Playback();
+        
+        AreEqual(2, source.GetRelations<AttackRelation>().Length);
+        AreEqual(10, source.GetRelation<AttackRelation, Entity>(target1).speed);
+        AreEqual(20, source.GetRelation<AttackRelation, Entity>(target2).speed);
+
+        // remove link relations via CommandBuffer
+        ecb.RemoveLinkRelation<AttackRelation>(source.Id, target1.Id);
+
+        // still 2 before playback
+        AreEqual(2, source.GetRelations<AttackRelation>().Length); 
+        
+        ecb.Playback();
+        
+        AreEqual(1, source.GetRelations<AttackRelation>().Length);
+        
+        // ensure the correct one was removed
+        AreEqual(20, source.GetRelation<AttackRelation, Entity>(target2).speed);
+    }
+    
+    [Test]
+    public static void Test_CommandBuffer_Relation_CreateEntityAndAdd()
+    {
+        var store = new EntityStore(PidType.UsePidAsId);
+        var target = store.CreateEntity();
+        
+        var ecb = store.GetCommandBuffer();
+        
+        // create an entity completely inside the ECB, and add a relation to it
+        var source = ecb.CreateEntity();
+        ecb.AddLinkRelation(source, new AttackRelation { target = target, speed = 100 });
+        
+        ecb.Playback();
+        
+        // retrieve the created entity from the store
+        var createdEntity = store.GetEntityById(source);
+        
+        // ensure it has the correct link relation
+        AreEqual(1, createdEntity.GetRelations<AttackRelation>().Length);
+        AreEqual(100, createdEntity.GetRelation<AttackRelation, Entity>(target).speed);
+    }
+
+    [Test]
+    public static void Test_CommandBufferSynced_Relation()
+    {
+        var store = new EntityStore(PidType.UsePidAsId);
+        var source = store.CreateEntity();
+        var target = store.CreateEntity();
+
+        var ecb = store.GetCommandBuffer();
+        ecb.ReuseBuffer = true;
+        var synced = ecb.Synced;
+
+        synced.AddLinkRelation(source.Id, new AttackRelation { target = target, speed = 50 });
+        ecb.Playback();
+
+        AreEqual(1, source.GetRelations<AttackRelation>().Length);
+        AreEqual(50, source.GetRelation<AttackRelation, Entity>(target).speed);
+
+        synced.RemoveLinkRelation<AttackRelation>(source.Id, target.Id);
+        ecb.Playback();
+
+        AreEqual(0, source.GetRelations<AttackRelation>().Length);
     }
 }
 

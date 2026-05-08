@@ -74,6 +74,18 @@ public sealed class CommandBufferSynced : ICommandBuffer
     }
     #endregion
     
+#region relation
+    public void AddLinkRelation<T>(int entityId, in T relation) where T : struct, ILinkRelation
+    {
+        lock (this) { commandBuffer.AddLinkRelation(entityId, relation); }
+    }
+
+    public void RemoveLinkRelation<T>(int entityId, int toEntityId) where T : struct, ILinkRelation
+    {
+        lock (this) { commandBuffer.RemoveLinkRelation<T>(entityId, toEntityId); }
+    }
+    #endregion
+    
 #region tag
     /// <summary>
     /// Add the <see cref="ITag"/> with type <typeparamref name="T"/> to the entity with the passed <paramref name="entityId"/>.
